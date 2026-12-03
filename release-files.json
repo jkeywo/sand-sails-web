@@ -21,39 +21,39 @@
   },
   "SandSails/Binaries/Wasm/SandSails-Wasm-Shipping.js": {
     "size": 230124,
-    "sha256": "95bbba583f669db649cd9f483299fa51cfd5c1793a4b83841fae972e00134bb7"
+    "sha256": "cf0f653ceacd6e8dfcb56f6dabca7fd7a38b18863ed235e069a251aae1ccdb61"
   },
   "SandSails/Binaries/Wasm/SandSails-Wasm-Shipping.js.br": {
-    "size": 44744,
-    "sha256": "7e123d90f805ed34b76b3143e66d8154f735a0b89068a449b0825ac255dc2cce"
+    "size": 44799,
+    "sha256": "6ed6f9038db665df6da2e87a45dc96344efd9b51d2290dd411d3fa1177e399f9"
   },
   "SandSails/Binaries/Wasm/SandSails-Wasm-Shipping.wasm.br": {
-    "size": 26668320,
-    "sha256": "57ca0b68198c82f9d3946d795762d375d7cabafbcaf78b80ef8ade876f213446"
+    "size": 26683186,
+    "sha256": "8e92440a14be12d5ea96e4b2ebae9d535e63a419bde96f2cfc5addecf793519f"
   },
   "SandSails/Content/Paks/ASTC/SandSails-Wasm_ASTC.pak.br": {
-    "size": 8688948,
-    "sha256": "7b035b34890425df827d2ee1678e4b92d24f6cb8c829e010e1632ad395b6ed02"
+    "size": 8688473,
+    "sha256": "410c55b3d542cbfedc50f419bfc708cba36dacb6c4d1fe8948a7c70faab0fde3"
   },
   "SandSails/Content/Paks/ASTC/SandSails-Wasm_ASTC.ucas": {
-    "size": 196123472,
-    "sha256": "7ca114aaee17d697f35deb961a15ce52bb0e354ef23a55075da6daddbbefcc3f"
+    "size": 196124976,
+    "sha256": "8536bac7c42d9a3778398548d7b4c794c5f1f91feecd8fadb9c5064a0b599268"
   },
   "SandSails/Content/Paks/ASTC/SandSails-Wasm_ASTC.utoc.br": {
-    "size": 290964,
-    "sha256": "9bfddf7de423051fdfbb39e946a133f106cf74d8e058d6192e5099506395cd77"
+    "size": 292146,
+    "sha256": "d8f4a7a9c3cb4c5405f320d4dbfc46eb96f4446e5a8486c09b77fc0d928d235f"
   },
   "SandSails/Content/Paks/SandSails-Wasm.pak.br": {
-    "size": 8688684,
-    "sha256": "95d746ec52a7416fcbb0ac005b488ea98945b5dac23b5d99cae8746c0eb3f63a"
+    "size": 8688520,
+    "sha256": "e9a604d71e99815016b62ef90b7fd665a817ddf8ded1aea9f31c63c19dfc3f44"
   },
   "SandSails/Content/Paks/SandSails-Wasm.ucas": {
-    "size": 182130640,
-    "sha256": "5c975965953238ff34dceaf1794bca085b560af7be2061c6af554f366bb50bbb"
+    "size": 182132144,
+    "sha256": "54422224738c3ca9cc169acb63872c8027ca1dde9e0a8ebda54e369ada5dfa72"
   },
   "SandSails/Content/Paks/SandSails-Wasm.utoc.br": {
-    "size": 290701,
-    "sha256": "2c1912b51c3ccb8b92195c90bb05e52f1d591296c99aed104960ddb95ac56b91"
+    "size": 290554,
+    "sha256": "93d07966c6e3e12cdbb744c8617344fd1585c331265ad0ecc7cb211aef07f498"
   },
   "SandSails/Content/Paks/global.ucas": {
     "size": 16,
@@ -76,8 +76,8 @@
     "sha256": "9d44293d341c5d13f67978bb7ffa98d2398c58991ef71eff3f603cc95d7ac9e7"
   },
   "SandSails/Content/ShaderAssetInfo-SandSails-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.assetinfo.json": {
-    "size": 56270,
-    "sha256": "15cfc2da2d91e2685d577d5cc2ca7368e38c59294b80e1560237d07415e65994"
+    "size": 56307,
+    "sha256": "ed6666ac8a9f554390ef2bd0bbea462d79d44a78e1a22260eebda00fb8817bc6"
   },
   "SandSails/Content/ShaderTypeInfo-Global-SF_WEBGPU_ES3_1_DEFERRED-SP_WEBGPU_ES3_1_DEFERRED.stinfo": {
     "size": 22544,
@@ -93,15 +93,15 @@
   },
   "build-info.json": {
     "size": 276,
-    "sha256": "704e5c905b16de95035f5d2aae182c644c5f4835359e6e1e729258ebe541f4f9"
+    "sha256": "8642e00c7c2e827dd6d5d7cfd8b8da9f07913f96b0f4f16392ec49efb78f288f"
   },
   "controller.html": {
     "size": 4002,
     "sha256": "61d3d7245c9681be25ccf2a0d03a90a1abe0f7012ad9cf2005dea7156dd492fa"
   },
   "index.html": {
-    "size": 39202,
-    "sha256": "84010d6c7be62a4baa7187ad718888e3321734df346c769cf4b26e934a9caac7"
+    "size": 45880,
+    "sha256": "a370f372a17f4b4e06914e9cfb80135f70c7c5c853d2c5aa706690b49363890f"
   },
   "pages-bootstrap.js": {
     "size": 2093,
@@ -109,7 +109,7 @@
   },
   "sw.js": {
     "size": 107437,
-    "sha256": "d853d85924ac03505796b0d853d9f1d48d8c38462a8821a5ffa5b5dee6ae29f5"
+    "sha256": "e3cbff05264ae4e20e725b250dd0cb7b3e0835a767853ee3b638768216703960"
   },
   "vendor/LICENSE-Apache.txt": {
     "size": 11357,
@@ -133,7 +133,7 @@
   },
   "wasm-cache.json": {
     "size": 3157,
-    "sha256": "160adb61cd4cb326a2e387f4ee21c401f2271fbc3a80168f899a024cac765e3a"
+    "sha256": "6752a4a4f1b487e1a317c78f0d28aaea583db51650380a23bf51ba0f38765131"
   },
   "wasm-compat.js": {
     "size": 70467,
@@ -153,7 +153,7 @@
   },
   "wasm-manifest.json": {
     "size": 3921,
-    "sha256": "b62a8112fa26a33f0d2581522fe3f4984814ec34426f70778857b34ac1259a7f"
+    "sha256": "c1e2e79797e85bcf55c68119f07ca4c1b9ff13d88101ec5d00aa15d7994389e9"
   },
   "wasm-memory.js": {
     "size": 11835,

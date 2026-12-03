@@ -275,7 +275,7 @@ td:first-child{white-space:nowrap;color:var(--accent);width:1%}
   <div id="art">
     <div class="title"><h1 id="cover-title">Letters to Windward</h1>
       <div id="loader"><div class="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressbar"><div id="bar"></div></div><div id="progress-text" role="status" aria-live="polite" data-i18n>Starting...</div></div>
-      <div id="notice" hidden></div><p style="font:12px system-ui;opacity:.75;margin-top:20px">Build 20261203T002500Z-fca20367 · <a style="color:inherit" href="controller.html" target="_blank" rel="noopener">Controller check</a></p></div></div>
+      <div id="notice" hidden></div><p style="font:12px system-ui;opacity:.75;margin-top:20px">Build 20261203T101847Z-8c9e371e · <a style="color:inherit" href="controller.html" target="_blank" rel="noopener">Controller check</a></p></div></div>
   <ol id="steps" aria-label="Start-up steps"></ol>
   <div id="ended" class="card endcard" hidden><h1 id="ended-title" data-i18n>Thanks for playing</h1>
     <p class="sub" data-i18n>The game has ended.</p>
@@ -365,6 +365,147 @@ for (const level of ['log', 'warn', 'error']) {
 
 </script>
 <!-- /Sand Sails gamepad slots -->
+<!-- Sand Sails mesh buffers -->
+<script>
+/* Pack Unreal's static mesh streams at the WebGPU boundary. The engine retains
+   a distinct logical handle and byte range for every vertex or index stream. */
+(() => {
+  if (!globalThis.GPUDevice) return;
+  const chunkSize = 4 * 1024 * 1024;
+  const labels = new Set(['FPositionVertexBuffer', 'TangentsRHIBuffer', 'TexCoordRHIBuffer',
+    'FColorVertexBuffer', 'FRawStaticIndexBuffer16', 'FRawStaticIndexBuffer32']);
+  const usages = new Set([28, 220, 236]); // COPY_SRC/DST + INDEX or VERTEX, optionally STORAGE/UNIFORM.
+  const pools = new WeakMap();
+  const slices = new WeakMap();
+  const create = GPUDevice.prototype.createBuffer;
+
+  function release(page, explicit) {
+    // With webgpu.DestroyOnRelease=0 the bridge drops JS handles. Existing
+    // bind groups may still reference that allocation, so let WebGPU collect it.
+    if (!explicit) page.releasedByGC = true;
+    if (--page.live === 0) {
+      page.pool.delete(page);
+      if (!page.releasedByGC) page.buffer.destroy();
+    }
+  }
+  const abandoned = new FinalizationRegistry(page => release(page, false));
+
+  class MeshBuffer {
+    constructor(page, offset, descriptor) {
+      this.label = descriptor.label;
+      this.size = descriptor.size;
+      this.usage = descriptor.usage;
+      this.mapState = 'unmapped';
+      slices.set(this, {page, offset});
+      abandoned.register(this, page, this);
+    }
+    destroy() {
+      const slice = slices.get(this);
+      if (slice.destroyed) return;
+      slice.destroyed = true;
+      abandoned.unregister(this);
+      release(slice.page, true);
+    }
+  }
+
+  GPUDevice.prototype.createBuffer = function(descriptor) {
+    const {size, usage, label, mappedAtCreation} = descriptor;
+    if (!labels.has(label) || !usages.has(usage) || mappedAtCreation ||
+        !Number.isSafeInteger(size) || size <= 0 || size > chunkSize / 2) {
+      return create.call(this, descriptor);
+    }
+    let groups = pools.get(this);
+    if (!groups) pools.set(this, groups = new Map());
+    let pool = groups.get(usage);
+    if (!pool) groups.set(usage, pool = new Set());
+    const alignment = Math.max(256, this.limits.minStorageBufferOffsetAlignment,
+      this.limits.minUniformBufferOffsetAlignment);
+    const reserved = Math.ceil(size / alignment) * alignment;
+    let page;
+    for (const candidate of pool) {
+      if (candidate.end + reserved <= chunkSize) { page = candidate; break; }
+    }
+    if (!page) {
+      const buffer = create.call(this, {size: chunkSize, usage, label: 'Sand Sails static mesh page'});
+      page = {buffer, end: 0, live: 0, pool, device: this};
+      pool.add(page);
+    }
+    const offset = page.end;
+    // Append only. Previously encoded draws or bind groups can still refer to
+    // a destroyed stream while other streams on its page are alive.
+    page.end += reserved;
+    page.live++;
+    return new MeshBuffer(page, offset, descriptor);
+  };
+
+  function range(buffer, offset = 0, size = buffer.size - offset) {
+    const slice = slices.get(buffer);
+    if (slice.destroyed || !Number.isSafeInteger(offset) || !Number.isSafeInteger(size) ||
+        offset < 0 || size < 0 || offset + size > buffer.size) {
+      throw new RangeError('Invalid static mesh buffer range');
+    }
+    return {buffer: slice.page.buffer, offset: slice.offset + offset, size};
+  }
+  function wrap(proto, name, translate) {
+    const original = proto[name];
+    proto[name] = function(...args) { return translate.call(this, original, ...args); };
+  }
+  for (const proto of [GPURenderPassEncoder.prototype, GPURenderBundleEncoder.prototype]) {
+    wrap(proto, 'setVertexBuffer', function(set, slot, buffer, offset, size) {
+      if (!slices.has(buffer)) return set.call(this, slot, buffer, offset, size);
+      const r = range(buffer, offset, size);
+      return set.call(this, slot, r.buffer, r.offset, r.size);
+    });
+    wrap(proto, 'setIndexBuffer', function(set, buffer, format, offset, size) {
+      if (!slices.has(buffer)) return set.call(this, buffer, format, offset, size);
+      const r = range(buffer, offset, size);
+      return set.call(this, r.buffer, format, r.offset, r.size);
+    });
+  }
+  wrap(GPUDevice.prototype, 'createBindGroup', function(make, desc) {
+    const source = Array.isArray(desc.entries) ? desc.entries : Array.from(desc.entries);
+    if (!source.some(e => slices.has(e.resource.buffer))) {
+      return make.call(this, source === desc.entries ? desc : {...desc, entries: source});
+    }
+    const entries = source.map(e => {
+      const {buffer, offset, size} = e.resource;
+      return slices.has(buffer) ? {...e, resource: range(buffer, offset, size)} : e;
+    });
+    return make.call(this, {...desc, entries});
+  });
+  wrap(GPUQueue.prototype, 'writeBuffer', function(write, buffer, offset, data, start, count) {
+    if (!slices.has(buffer)) return write.call(this, buffer, offset, data, start, count);
+    const unit = data.BYTES_PER_ELEMENT || 1;
+    const bytes = count === undefined ? data.byteLength - (start || 0) * unit : count * unit;
+    const r = range(buffer, offset, bytes);
+    return write.call(this, r.buffer, r.offset, data, start, count);
+  });
+  const encoder = GPUCommandEncoder.prototype;
+  wrap(encoder, 'clearBuffer', function(clear, buffer, offset, size) {
+    if (!slices.has(buffer)) return clear.call(this, buffer, offset, size);
+    const r = range(buffer, offset, size);
+    return clear.call(this, r.buffer, r.offset, r.size);
+  });
+  wrap(encoder, 'copyBufferToBuffer', function(copy, ...args) {
+    const shortForm = args.length < 4;
+    const [src, srcOffset, dst, dstOffset, size] = shortForm
+      ? [args[0], 0, args[1], 0, args[2] ?? args[0].size] : args;
+    if (!slices.has(src) && !slices.has(dst)) return copy.apply(this, args);
+    const from = slices.has(src) ? range(src, srcOffset, size) : {buffer: src, offset: srcOffset};
+    const to = slices.has(dst) ? range(dst, dstOffset, size) : {buffer: dst, offset: dstOffset};
+    if (from.buffer === to.buffer && src !== dst) {
+      // WebGPU forbids same-buffer copies, even between disjoint ranges.
+      const device = slices.get(src).page.device;
+      const tmp = create.call(device, {size: Math.max(4, size), usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST});
+      copy.call(this, from.buffer, from.offset, tmp, 0, size);
+      return copy.call(this, tmp, 0, to.buffer, to.offset, size);
+    }
+    return copy.call(this, from.buffer, from.offset, to.buffer, to.offset, size);
+  });
+})();
+
+</script>
+<!-- /Sand Sails mesh buffers -->
 <!-- Sand Sails mobile page -->
 <script>
 // Fullscreen must run in the browser's touch gesture, before Unreal's worker receives it.
@@ -479,8 +620,8 @@ window.ueExtraArgs = [...(window.ueExtraArgs || []), '-SaveToUserDir'];
 })();
 </script>
 <!-- /Sand Sails browser saves -->
-<meta name="ue-pages-release" content="147b6eea97687f55">
-<script src="pages-bootstrap.js?release=147b6eea97687f55"></script>
+<meta name="ue-pages-release" content="70db2c1a8bdc1a7e">
+<script src="pages-bootstrap.js?release=70db2c1a8bdc1a7e"></script>
 <script>
 // The page's default hooks: pointer lock for mouse look, taken on a click in the canvas (and within the cover's click in
 // ue-start=click). A game that installs its own Module.ueWebPage ({lock(), wanted}) keeps it.

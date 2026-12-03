@@ -72,7 +72,8 @@
 			"ShaderMapHash": "0E88B17228E18929",
 			"Assets": [
 				"/Engine/EngineDebugMaterials/DebugMeshMaterial",
-				"/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent"
+				"/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent",
+				"/Game/Effects/M_BoomTrimLamp"
 			]
 		},
 		{
