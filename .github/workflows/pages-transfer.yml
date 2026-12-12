@@ -1,0 +1,96 @@
+name: Transfer verified Pages site
+
+on:
+  push:
+    branches: [pages-transfer-0871410]
+    paths: [.github/workflows/pages-transfer.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SITE_PREVIEW: https://aff9d2c8.letters-to-windward.pages.dev
+      TRANSFER_PREVIEW: https://e6c1a49a.letters-to-windward.pages.dev
+      TRANSFER_SHA: 148c9eefd86520fd668c93b2a3ef92a5025abfc2e19a6a3cb0952ce93dd58a3d
+      EXPECTED_HEAD: 82062f61e6f18d3552bda067616507a75209112c
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Reconstruct and verify the public site
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          python - <<'PYTHON'
+          import gzip
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import time
+          from urllib.parse import quote
+          from urllib.request import urlopen
+
+          root = Path.cwd()
+          urls = {"site": os.environ["SITE_PREVIEW"], "overlay": os.environ["TRANSFER_PREVIEW"]}
+          def download(host, path):
+              address = urls[host] + "/" + quote(path, safe="/")
+              for attempt in range(4):
+                  try:
+                      with urlopen(address, timeout=90) as response:
+                          return response.read()
+                  except OSError:
+                      if attempt == 3:
+                          raise
+                      time.sleep(2 ** attempt)
+          manifest = download("overlay", "transfer.json")
+          assert hashlib.sha256(manifest).hexdigest() == os.environ["TRANSFER_SHA"]
+          for name in ("site", "payload"):
+              target = root / name
+              if target.is_dir():
+                  assert target.resolve().parent == root
+                  shutil.rmtree(target)
+          for name, item in json.loads(manifest).items():
+              target = root / name
+              assert target.resolve().is_relative_to(root)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              checksum = hashlib.sha256()
+              with target.open("wb") as output:
+                  for remote_path, compressed in item["pieces"]:
+                      data = download(item["mode"], remote_path)
+                      if compressed:
+                          data = gzip.decompress(data)
+                      checksum.update(data)
+                      output.write(data)
+              assert target.stat().st_size == item["size"] and checksum.hexdigest() == item["sha256"], name
+          for name, entry in json.loads((root / "payload-map.json").read_text()).items():
+              source = root / "site" / name
+              assert source.resolve().is_relative_to(root / "site")
+              with source.open("rb") as checked:
+                  for part in entry["parts"]:
+                      data = checked.read(2_000_000)
+                      assert hashlib.sha256(data).hexdigest() == part["sha256"]
+                      target = root / part["path"]
+                      assert target.resolve().is_relative_to(root / "payload")
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      target.write_bytes(data)
+                  assert not checked.read(1)
+          PYTHON
+          python tools/verify_release.py
+      - name: Publish the verified repository contents
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --all
+          git commit -m 'Publish Letters to Windward from 0871410'
+          git push origin HEAD:main
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
