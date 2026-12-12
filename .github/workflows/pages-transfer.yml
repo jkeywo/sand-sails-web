@@ -35,7 +35,7 @@ jobs:
           import os
           from pathlib import Path
           import shutil
-          import time
+          import subprocess
           from urllib.parse import quote
           from urllib.request import urlopen
 
@@ -43,14 +43,8 @@ jobs:
           urls = {"site": os.environ["SITE_PREVIEW"], "overlay": os.environ["TRANSFER_PREVIEW"]}
           def download(host, path):
               address = urls[host] + "/" + quote(path, safe="/")
-              for attempt in range(4):
-                  try:
-                      with urlopen(address, timeout=90) as response:
-                          return response.read()
-                  except OSError:
-                      if attempt == 3:
-                          raise
-                      time.sleep(2 ** attempt)
+              return subprocess.check_output(["curl", "--fail", "--silent", "--show-error",
+                                              "--location", "--retry", "3", "--max-time", "120", address])
           manifest = download("overlay", "transfer.json")
           assert hashlib.sha256(manifest).hexdigest() == os.environ["TRANSFER_SHA"]
           for name in ("site", "payload"):
