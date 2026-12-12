@@ -1,0 +1,44 @@
+name: Transfer Windows release ZIP
+
+on:
+  push:
+    branches: ['native-transfer-aaa5ddc']
+    paths: ['.github/workflows/native-transfer.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PREVIEW: https://native-transfer-aaa5ddc.letters-to-windward.pages.dev
+      TAG: build-20261211-aaa5ddc
+      ZIP: SandSails-Windows-x64-Shipping-20261211.zip
+      SHA: a871ebfcfa5c19fb7eb383ae2f615932c6e0985ccbd85dd2bf7481dc27a91e77
+      SIZE: '391531918'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Reconstruct tested Windows ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir parts
+          for part in $(seq -w 001 024); do
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+              "$PREVIEW/$ZIP.part$part" -o "parts/$ZIP.part$part"
+          done
+          cat parts/"$ZIP".part* > "$ZIP"
+          echo "$SHA  $ZIP" | sha256sum --check --status
+          test "$(stat -c %s "$ZIP")" = "$SIZE"
+          echo "Reconstructed and verified $ZIP."
+      - name: Upload to GitHub draft and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" "$ZIP" --repo "$GITHUB_REPOSITORY"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            | jq -e --arg name "$ZIP" --arg hash "sha256:$SHA" --argjson size "$SIZE" \
+              'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $hash and .size == $size)'
