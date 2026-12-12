@@ -2,11 +2,13 @@
 //
 // Chrome creates a WebGPU device, and later every shader module and pipeline, in its GPU process, which is idle while the
 // game's files download. This script asks for the adapter and the device as soon as the compatibility check (wasm-compat.js)
-// has picked the renderer tier, so the check's timed test draws never share the GPU with this work. It asks for the features
-// and limits the engine's WebGPU RHI asks for on that tier (WebGPURHI, WebGPUDevice.cpp, FWebGPUDynamicRHI::Init: keep the two
-// lists in step). The loader puts the device in Module.preinitializedWebGPUDevice before the engine starts. The RHI takes it
-// when it has every feature and limit the RHI wants and otherwise requests its own device; either way it sends a
-// 'ue-webgpu-device' event ({page: true|false, why}), and this script releases a device the engine did not take.
+// has picked the renderer tier, so the check's timed test draws never share the GPU with this work. It asks for at least the
+// features and limits the engine's WebGPU RHI asks for on that tier (WebGPURHI, WebGPUDevice.cpp, FWebGPUDynamicRHI::Init:
+// keep the two lists in step; maxDynamicUniformBuffersPerPipelineLayout is asked for at or above the RHI's request on
+// purpose, see MIN_DYNAMIC_UNIFORM_BUFFERS). The loader puts the device in Module.preinitializedWebGPUDevice before the
+// engine starts. The RHI takes it unless TakePageDevice declines it (its doc in WebGPUDevice.cpp states the contract and
+// says when) and then requests its own device; either way it sends a 'ue-webgpu-device' event ({page: true|false, why}),
+// and this script releases a device the engine did not take.
 //
 // The prewarm pack: one per shader format, so per tier (forward SF_WEBGPU_ES3_1, deferred SF_WEBGPU_ES3_1_DEFERRED, desktop
 // SF_WEBGPU_SM5). When the stage has the tier's pack (<Project>/Content/WebGPUPrewarm-<shader format>.json, made by
@@ -106,6 +108,8 @@
     window.uePrewarm = { mode: 'off', start: () => {}, device: () => Promise.resolve(null) };
   };
   if (asked === '0' || asked === 'off') return off('asked');
+  // a page opened from disk fetches nothing (the loader stops it: wasm-compat.js fromDisk; its listing fetch was a CORS error)
+  if (location.protocol === 'file:') return off('file');
   if (firefox && !asked) return off('firefox');
   if (!navigator.gpu || typeof GPUAdapter === 'undefined' || typeof GPUDevice === 'undefined') return off('no WebGPU');
   const mode = asked === 'capture' ? 'capture' : asked === 'device' ? 'device' : 'replay';
@@ -128,7 +132,9 @@
     'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxComputeWorkgroupSizeX', 'maxComputeWorkgroupSizeY',
     'maxComputeWorkgroupSizeZ', 'maxBindingsPerBindGroup', 'maxColorAttachmentBytesPerSample'];
   const DESKTOP_LIMITS = ['maxStorageTexturesPerShaderStage'];
-  // At least this many dynamic uniform buffers per pipeline layout (the RHI asks for max(adapter, 8))
+  // The page asks for the adapter's whole count of dynamic uniform buffers per pipeline layout, at least WebGPU's default 8,
+  // on purpose: the RHI asks for at most 10 by default and for the adapter's count under -WebGPUAdapterDynamicUniforms, and
+  // takes a device that has more (WebGPUDevice.cpp TakePageDevice), so both take this one. Do not cap it at the RHI's default.
   const MIN_DYNAMIC_UNIFORM_BUFFERS = 8;
   // The page's tier ids (wasm-compat.js pickTier): forward (once mobile), deferred, desktop
   const FORMAT = { desktop: 'SF_WEBGPU_SM5', forward: 'SF_WEBGPU_ES3_1', deferred: 'SF_WEBGPU_ES3_1_DEFERRED' };
@@ -154,8 +160,9 @@
   };
 
   // ---- the pack: its listing entry and its stamp ----
-  // The listing (sw.js's list, which the loader reads too) names the staged packs and gives every file's sha1
-  const listing = fetch('wasm-cache.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : []), () => []).catch(() => [])
+  // The listing (sw.js's list, which the loader reads too) names the staged packs and gives every file's sha1; read once the
+  // start gate opens (wasm-gate.js: nothing loads in an iOS link preview)
+  const listing = Promise.resolve(window.ueStartGate).then(() => fetch('wasm-cache.json', { cache: 'no-cache' })).then((r) => (r.ok ? r.json() : []), () => []).catch(() => [])
     .then((l) => (Array.isArray(l) ? l : []));
   const packEntry = (entries, tier) => entries.find((e) => e && typeof e.url === 'string' && e.url.endsWith('/Content/WebGPUPrewarm-' + FORMAT[tier] + '.json'));
   // The stamp prewarm_pack.py writes: sha1 over sorted lines. With the game binary's code hash in the listing ("code": the
@@ -762,6 +769,136 @@
     if (farmDone) farmDone();
   }
 
+// Dawn can finish creating a pipeline before the Intel driver compiles the indexed
+// indirect variant. These content IDs include shader, layout and fixed-function
+// state. A changed descriptor cannot accidentally select a stale entry.
+async function warmIntelIndirectDraws(device, pack, objects, progress) {
+  if (pack.tier !== 'forward' || device.adapterInfo?.vendor !== 'intel' ||
+      device.adapterInfo?.architecture !== 'xe-lpg' || !navigator.userAgent.includes('Windows')) return;
+
+  const observed = new Set([
+    'r0a20919fdedf55c6', 'r1237bbf335276772', 'r1d9e77205d681439',
+    'r21afe022ba3c915d', 'r239646eba64ebfb9', 'r24f591ec15b44517',
+    'r2da7ae3e27a14498', 'r3890644b49a41e08', 'r4048e1a1c29b4308',
+    'r407cc073ad2030e5', 'r40b7f9accf8028bf', 'r548f19aee73bbf9d',
+    'r56acc0430569a70a', 'r575b23371b6fdaf0', 'r6510e1eaf9201568',
+    'r6fa4ebf1112cd8d5', 'r74610dd0451fa00b', 'r7fac6ec9edcc3a35',
+    'r80ae2e997f7cb297', 'r8201840b45b63a9d', 'r8a2c93eb551d8ceb',
+    'r8a7e3078a53070c0', 'r8c5db69888e175ac', 'r99c9431588e12269', 'rb151fe73a042478f',
+    'rb335685e6c1c6d42', 'rb4d1731316c11ee3', 'rdc5af3b56f135564',
+    're01584995e976b46', 'reca0f728794edf76', 'rfae4fff0985f0952',
+    'rffe100aed860a252'
+  ]);
+  const pipelines = pack.pipelines.filter(p => observed.has(p.id) && objects.has(p.id));
+  if (!pipelines.length) return;
+  const stats = progress.indirectDraws = { submitted: 0, ms: 0, error: null };
+  const start = performance.now();
+  const allocations = [];
+  const views = new Map();
+  const groups = new Map();
+  const layouts = new Map(pack.layouts.map(l => [l.id, l.desc.bindGroupLayouts]));
+  const entries = new Map(pack.bgls.map(l => [l.id, l.desc.entries]));
+
+  function buffer(size, usage, mappedAtCreation = false) {
+    const result = device.createBuffer({ size, usage, mappedAtCreation });
+    allocations.push(result);
+    return result;
+  }
+
+  function view(format, usage, dimension = '2d') {
+    const key = [format, usage, dimension].join('/');
+    if (!views.has(key)) {
+      const texture = device.createTexture({
+        size: [4, 4, dimension === 'cube' ? 6 : 1], format, usage
+      });
+      allocations.push(texture);
+      views.set(key, texture.createView({ dimension }));
+    }
+    return views.get(key);
+  }
+
+  device.pushErrorScope('validation');
+  try {
+    const uniforms = buffer(65536, GPUBufferUsage.UNIFORM);
+    const storage = buffer(1048576, GPUBufferUsage.STORAGE);
+    const vertices = buffer(4096, GPUBufferUsage.VERTEX);
+    const indices = buffer(16, GPUBufferUsage.INDEX);
+    const args = buffer(20, GPUBufferUsage.INDIRECT, true);
+    // One degenerate indexed triangle, isolated from all scene resources.
+    new Uint32Array(args.getMappedRange()).set([3, 1, 0, 0, 0]);
+    args.unmap();
+    const sampler = device.createSampler();
+
+    function bindGroup(id) {
+      if (!groups.has(id)) {
+        const offsets = [];
+        const bindings = entries.get(id).map(entry => {
+          let resource;
+          if (entry.buffer) {
+            resource = { buffer: entry.buffer.type === 'uniform' ? uniforms : storage };
+            if (entry.buffer.hasDynamicOffset) offsets.push(0);
+          } else if (entry.sampler) {
+            resource = sampler;
+          } else {
+            resource = view('rgba8unorm', GPUTextureUsage.TEXTURE_BINDING, entry.texture.viewDimension);
+          }
+          return { binding: entry.binding, resource };
+        });
+        const group = device.createBindGroup({ layout: objects.get(id), entries: bindings });
+        groups.set(id, { group, offsets });
+      }
+      return groups.get(id);
+    }
+
+    for (const pipeline of pipelines) {
+      const desc = pipeline.desc;
+      const depthFormat = desc.depthStencil.format;
+      const depthAttachment = {
+        view: view(depthFormat, GPUTextureUsage.RENDER_ATTACHMENT),
+        depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard'
+      };
+      if (depthFormat === 'depth32float-stencil8') {
+        Object.assign(depthAttachment, {
+          stencilClearValue: 0, stencilLoadOp: 'clear', stencilStoreOp: 'discard'
+        });
+      }
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginRenderPass({
+        colorAttachments: desc.fragment ? [{
+          view: view(desc.fragment.targets[0].format, GPUTextureUsage.RENDER_ATTACHMENT),
+          clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'discard'
+        }] : [],
+        depthStencilAttachment: depthAttachment
+      });
+      pass.setPipeline(objects.get(pipeline.id));
+      layouts.get(desc.layout.$).forEach((ref, slot) => {
+        const { group, offsets } = bindGroup(ref.$);
+        pass.setBindGroup(slot, group, offsets);
+      });
+      desc.vertex.buffers.forEach((binding, slot) => {
+        if (binding) pass.setVertexBuffer(slot, vertices);
+      });
+      pass.setIndexBuffer(indices, 'uint16');
+      pass.drawIndexedIndirect(args, 0);
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+      stats.submitted++;
+    }
+  } catch (error) {
+    stats.error = String(error);
+  } finally {
+    try {
+      const [validation] = await Promise.all([device.popErrorScope(), device.queue.onSubmittedWorkDone()]);
+      if (validation) stats.error = validation.message;
+    } catch (error) {
+      stats.error = String(error);
+    } finally {
+      for (const resource of allocations) resource.destroy();
+      stats.ms = Math.round(performance.now() - start);
+    }
+  }
+}
+
   async function replay(pack, dev, visit) {
     // The pipelines to make, in the pack's order, each followed by its canvas-format twin
     const canvas = navigator.gpu.getPreferredCanvasFormat();
@@ -796,6 +933,7 @@
     say('modules', { modules: progress.modules, kb: progress.module_kb, layouts: progress.layouts, t: marks.modules });
     if (farmUp) {
       await farmRun(dev, queue, visit);
+      await warmIntelIndirectDraws(dev, pack, byId, progress);
       marks.pipelines = now();
       say('pipelines', { made: progress.pipelines, ready: progress.pipelines_ready, errors: progress.pipeline_errors, twins: progress.twins,
         t: marks.pipelines, failures: failures.slice(0, 10), farm: farmSummary() });
@@ -824,6 +962,7 @@
       if (!inFlight.size) break;
       await (taken ? Promise.race(inFlight) : Promise.race([...inFlight, takenKick]));
     }
+    await warmIntelIndirectDraws(dev, pack, byId, progress);
     marks.pipelines = now();
     say('pipelines', { made: progress.pipelines, ready: progress.pipelines_ready, errors: progress.pipeline_errors, twins: progress.twins,
       t: marks.pipelines, failures: failures.slice(0, 10) });
@@ -905,8 +1044,8 @@
         marks.ready = now();
         say('ready', summary('ready'));
         try { localStorage.setItem(visitKey(pack), String(Date.now())); } catch (e) { /* a private window: every visit replays it all */ }
-        // 10 s after ready the maps go: later creations go to the browser unchanged
-        setTimeout(() => drop('ready + 10 s'), 10000);
+        // 45 s after ready the maps go: later creations go to the browser unchanged
+        setTimeout(() => drop('ready + 45 s'), 45000);
         // The compile farm fills Metal's cache for the engine's own creates until 60 s after ready
         if (farmStats.t_start) setTimeout(() => farmFinish('cutoff ' + FARM_AFTER_READY_MS / 1000 + ' s after ready'), FARM_AFTER_READY_MS);
       }, { once: true });
